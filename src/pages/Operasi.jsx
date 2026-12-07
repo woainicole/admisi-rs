@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { hariIni, formatTanggal } from '../lib/format.js'
 import { subscribePasien } from '../services/pasienService.js'
 import { jadwalkanOperasi, subscribeOperasi, ubahStatusOperasi } from '../services/operasiService.js'
-import { kirimKeluar } from '../services/integrasiService.js'
+import { kirimKeluarSeamless } from '../services/integrasiService.js'
 import PageHeader from '../components/ui/PageHeader.jsx'
 import Button from '../components/ui/Button.jsx'
 import Badge from '../components/ui/Badge.jsx'
@@ -74,7 +74,7 @@ export default function Operasi() {
         noRm: pilihan.noRm,
         namaPasien: pilihan.nama,
       })
-      const event = await kirimKeluar(
+      const { event, ok, pesan } = await kirimKeluarSeamless(
         'operasi.dijadwalkan',
         {
           noRm: hasil.noRm,
@@ -82,12 +82,15 @@ export default function Operasi() {
           tindakan: hasil.tindakan,
           tanggal: hasil.tanggal,
           jam: hasil.jam,
+          dokter: hasil.dokter || '',
           ruangOperasi: hasil.ruangOperasi || '',
+          catatan: hasil.catatan || '',
         },
         user.uid,
       )
       setEventTerakhir(event)
-      toast.success('Operasi dijadwalkan. Data siap diteruskan.')
+      if (ok) toast.success('Operasi dijadwalkan dan dikirim ke NutriSmart.')
+      else toast(`Operasi tersimpan di AdmisiRS — NutriSmart menolak/tidak terjangkau: ${pesan}`, { icon: '⚠️' })
       setForm(FORM_KOSONG)
       setFormBuka(false)
     } catch (err) {
