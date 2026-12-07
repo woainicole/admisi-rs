@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef } from 'react
 import toast from 'react-hot-toast'
 import { CHANNEL } from '../lib/integrasi.js'
 import { useAuth } from './AuthContext.jsx'
-import { catatAckBalik, terapkanEventMasuk } from '../services/integrasiService.js'
+import { catatAckBalik, tarikEventDiet, terapkanEventMasuk } from '../services/integrasiService.js'
 
 const KUNCI_ANTREAN = 'antreanIntegrasi'
 
@@ -88,6 +88,40 @@ export function IntegrasiProvider({ children }) {
     kosongkanAntrean()
     antrean.forEach((event) => prosesEventMasuk(event))
   }, [user, prosesEventMasuk])
+
+  // Seamless NutriSmart -> AdmisiRS: tarik event diet yang menunggu di Supabase.
+  useEffect(() => {
+    if (!user) return undefined
+    let batal = false
+    let sedangJalan = false
+
+    async function tarik() {
+      if (batal || sedangJalan || document.hidden) return
+      sedangJalan = true
+      try {
+        const hasil = await tarikEventDiet(user.uid)
+        hasil.forEach((h) => {
+          if (h.ditunda) return
+          if (h.duplikat) return
+          if (h.ok) toast.success(`NutriSmart: ${h.pesan}`)
+          else toast.error(`NutriSmart: ${h.pesan}`)
+        })
+      } catch (e) {
+        console.warn('Tarik event diet gagal:', e?.message)
+      } finally {
+        sedangJalan = false
+      }
+    }
+
+    tarik()
+    const timer = setInterval(tarik, 15000)
+    document.addEventListener('visibilitychange', tarik)
+    return () => {
+      batal = true
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', tarik)
+    }
+  }, [user])
 
   return <IntegrasiContext.Provider value={{ prosesEventMasuk }}>{children}</IntegrasiContext.Provider>
 }

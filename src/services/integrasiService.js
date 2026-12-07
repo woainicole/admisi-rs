@@ -182,3 +182,55 @@ export async function kirimKeluarSeamless(jenis, data, uid) {
   postingKeluar(event)
   return { event, ...hasil }
 }
+
+
+// --- Tarik event diet dari NutriSmart (tanpa ekstensi) ---------------------
+
+async function panggilRpcNutriSmart(nama, body) {
+  const res = await fetch(`${SUPA_URL}/rest/v1/rpc/${nama}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPA_KEY,
+      Authorization: `Bearer ${SUPA_KEY}`,
+    },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`)
+  return res.json()
+}
+
+/**
+ * Ambil event diet.diperbarui yang menunggu di Supabase NutriSmart, terapkan ke
+ * Firestore memakai sesi login petugas, lalu tandai hasilnya di NutriSmart.
+ * Firestore AdmisiRS tetap tertutup untuk publik: penulisan hanya dari sini.
+ * @returns {Promise<Array<{ ok: boolean, pesan: string }>>}
+ */
+export async function tarikEventDiet(uid) {
+  if (!SUPA_URL || !SUPA_KEY) return []
+  const daftar = await panggilRpcNutriSmart('ambil_event_keluar', { p_limit: 20 })
+  if (!Array.isArray(daftar) || daftar.length === 0) return []
+
+  const hasilSemua = []
+  for (const event of daftar) {
+    let hasil
+    try {
+      hasil = await terapkanEventMasuk(event, uid)
+    } catch (e) {
+      // Gagal sementara (mis. jaringan/izin): biarkan 'menunggu' agar dicoba lagi.
+      hasilSemua.push({ ok: false, pesan: e?.message || 'Gagal menerapkan event.', ditunda: true })
+      continue
+    }
+    try {
+      await panggilRpcNutriSmart('tandai_event_keluar', {
+        p_event_id: event.eventId,
+        p_ok: !!hasil.ok,
+        p_pesan: hasil.pesan,
+      })
+    } catch {
+      // Event sudah diterapkan; log duplikat di Firestore mencegah terapan ganda.
+    }
+    hasilSemua.push(hasil)
+  }
+  return hasilSemua
+}
